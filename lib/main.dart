@@ -247,6 +247,14 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 }
 
+/// دالة مساعدة لتوليد كود عشوائي مكون من 6 خانات (Alphanumeric: حروف كبيرة وصغيرة وأرقام)
+String generateRandomCode() {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  final random = Random();
+  return String.fromCharCodes(Iterable.generate(
+      6, (_) => chars.codeUnitAt(random.nextInt(chars.length))));
+}
+
 /// شاشة توليد الأكواد وإدارتها (GeneratorScreen / AdminHomeScreen)
 typedef AdminHomeScreen = GeneratorScreen;
 
@@ -453,7 +461,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
     }
   }
 
-  /// 1. توليد كود عشوائي مكون من 6 أرقام وإرساله وتفعيله فوراً في Supabase بضغطة واحدة مع فحص الشبكة والمهلة الزمنية
+  /// 1. توليد كود عشوائي مكون من 6 خانات (Alphanumeric: حروف وأرقام) وإرساله وتفعيله فوراً في Supabase بضغطة واحدة مع فحص الشبكة والمهلة الزمنية
   Future<void> _generateAndSubmitCode() async {
     // 1. فحص حالة الاتصال بالإنترنت أولاً قبل بدء أي عملية
     final connectivityResults = await Connectivity().checkConnectivity();
@@ -497,16 +505,15 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
       return;
     }
 
-    // أ. توليد كود عشوائي مكون من 6 أرقام وإظهاره في الحقل
-    final random = Random();
-    final code = (100000 + random.nextInt(900000)).toString();
+    // أ. توليد كود عشوائي مكون من 6 خانات (Alphanumeric) وإظهاره في الحقل
+    final code = generateRandomCode();
 
     setState(() {
       _codeController.text = code;
       _isLoading = true;
     });
 
-    // ب. إرسال استعلام INSERT إلى Supabase فوراً بهذا الكود ككود عام (Global Code)
+    // ب. إرسال استعلام upsert إلى Supabase فوراً بهذا الكود ككود عام (Global Code)
     try {
       final supabase = Supabase.instance.client;
       // تاريخ الانتهاء بعد 30 يوماً بتوقيت UTC لمنع مشاكل المنطقة الزمنية
@@ -539,11 +546,11 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
         // تجاهل إذا لم تتوفر صلاحية الحذف
       }
 
-      // 3. إدراج الكود في جدول pairing_codes ككود عام فقط بمهلة 10 ثوانٍ
+      // 3. حفظ الكود في جدول pairing_codes ككود عام مع استخدام upsert لتجنب تكرار المفاتيح بمهلة 10 ثوانٍ
       try {
         await supabase
             .from('pairing_codes')
-            .insert({
+            .upsert({
               'code': code,
               'is_used': false,
               'expires_at': expiresAt,
@@ -555,7 +562,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
         // في حال كان عمود is_used غير موجود في جدول pairing_codes
         await supabase
             .from('pairing_codes')
-            .insert({
+            .upsert({
               'code': code,
               'expires_at': expiresAt,
             })
@@ -790,7 +797,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
 
                           // عنوان حقل الكود
                           Text(
-                            'كود الاقتران (6 أرقام):',
+                            'كود الاقتران (6 خانات):',
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.bold,
@@ -801,7 +808,7 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
                           ),
                           const SizedBox(height: 10),
 
-                          // حقل نصي مخصص للأرقام يقبل 6 أرقام فقط + زر بجواره لتوليد كود عشوائي وتفعيله مباشرة
+                          // حقل نصي مخصص يقبل 6 خانات (حروف وأرقام) + زر بجواره لتوليد كود عشوائي وتفعيله مباشرة
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -809,11 +816,13 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
                               Expanded(
                                 child: TextFormField(
                                   controller: _codeController,
-                                  keyboardType: TextInputType.number,
+                                  keyboardType: TextInputType.text,
                                   textAlign: TextAlign.center,
                                   maxLength: 6,
                                   inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
+                                    FilteringTextInputFormatter.allow(
+                                      RegExp(r'[a-zA-Z0-9]'),
+                                    ),
                                     LengthLimitingTextInputFormatter(6),
                                   ],
                                   style: TextStyle(
