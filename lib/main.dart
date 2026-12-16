@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -247,12 +247,13 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 }
 
-/// دالة مساعدة لتوليد كود عشوائي مكون من 6 خانات (Alphanumeric: حروف كبيرة وصغيرة وأرقام)
+/// دالة مساعدة لتوليد كود عشوائي مكون من 6 خانات (Alphanumeric: أحرف كبيرة وأرقام)
 String generateRandomCode() {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   final random = Random();
-  return String.fromCharCodes(Iterable.generate(
-      6, (_) => chars.codeUnitAt(random.nextInt(chars.length))));
+  return String.fromCharCodes(
+    Iterable.generate(6, (_) => chars.codeUnitAt(random.nextInt(chars.length))),
+  );
 }
 
 /// شاشة توليد الأكواد وإدارتها (GeneratorScreen / AdminHomeScreen)
@@ -291,15 +292,15 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
       debugPrint('⚠️ Error checking initial connectivity: $e');
     }
 
-    _connectivitySubscription = Connectivity().onConnectivityChanged.listen(
-      (List<ConnectivityResult> results) {
-        if (mounted) {
-          setState(() {
-            _isOnline = _checkIsOnline(results);
-          });
-        }
-      },
-    );
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((
+      List<ConnectivityResult> results,
+    ) {
+      if (mounted) {
+        setState(() {
+          _isOnline = _checkIsOnline(results);
+        });
+      }
+    });
   }
 
   /// التحقق من توفر اتصال بالشبكة
@@ -527,10 +528,9 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
         await supabase
             .rpc('create_invitation', params: {'new_code': code})
             .timeout(const Duration(seconds: 10));
-      } on TimeoutException {
-        rethrow;
       } catch (rpcError) {
-        debugPrint('⚠️ create_invitation RPC info: $rpcError');
+        debugPrint('❌ create_invitation RPC error: $rpcError');
+        rethrow;
       }
 
       // 2. محاولة حذف أي كود مكرر أولاً لتفادي تعارض المفاتيح بمهلة 10 ثوانٍ
@@ -542,30 +542,38 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
             .timeout(const Duration(seconds: 10));
       } on TimeoutException {
         rethrow;
-      } catch (_) {
-        // تجاهل إذا لم تتوفر صلاحية الحذف
+      } catch (deleteError) {
+        // تجاهل إذا لم تتوفر صلاحية الحذف؛ سيتم اكتشاف أي فشل حفظ فعلي في upsert
+        debugPrint('⚠️ pairing_codes delete skipped: $deleteError');
       }
 
       // 3. حفظ الكود في جدول pairing_codes ككود عام مع استخدام upsert لتجنب تكرار المفاتيح بمهلة 10 ثوانٍ
       try {
         await supabase
             .from('pairing_codes')
-            .upsert({
-              'code': code,
-              'is_used': false,
-              'expires_at': expiresAt,
-            })
+            .upsert({'code': code, 'is_used': false, 'expires_at': expiresAt})
             .timeout(const Duration(seconds: 10));
       } on TimeoutException {
         rethrow;
-      } catch (_) {
+      } catch (upsertError) {
+        final errorText = upsertError.toString();
+        final isMissingIsUsedColumn =
+            errorText.contains('is_used') &&
+            (errorText.contains('column') ||
+                errorText.contains('schema cache') ||
+                errorText.contains('does not exist'));
+        if (!isMissingIsUsedColumn) {
+          debugPrint('❌ pairing_codes upsert error: $upsertError');
+          rethrow;
+        }
+
         // في حال كان عمود is_used غير موجود في جدول pairing_codes
+        debugPrint(
+          '⚠️ عمود is_used غير موجود في pairing_codes، إعادة المحاولة بدونه: $upsertError',
+        );
         await supabase
             .from('pairing_codes')
-            .upsert({
-              'code': code,
-              'expires_at': expiresAt,
-            })
+            .upsert({'code': code, 'expires_at': expiresAt})
             .timeout(const Duration(seconds: 10));
       }
 
@@ -701,8 +709,12 @@ class _GeneratorScreenState extends State<GeneratorScreen> {
                     height: 10,
                     decoration: BoxDecoration(
                       color: _isOnline
-                          ? const Color(0xFF22C55E) // نقطة خضراء عند توفر الإنترنت
-                          : const Color(0xFFEF4444), // نقطة حمراء عند غياب الإنترنت
+                          ? const Color(
+                              0xFF22C55E,
+                            ) // نقطة خضراء عند توفر الإنترنت
+                          : const Color(
+                              0xFFEF4444,
+                            ), // نقطة حمراء عند غياب الإنترنت
                       shape: BoxShape.circle,
                     ),
                   ),

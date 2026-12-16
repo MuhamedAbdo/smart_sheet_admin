@@ -17,6 +17,7 @@ dependencies:
   shared_preferences: ^2.5.6
   connectivity_plus: ^7.3.2
 
+  material_ui: any
 dev_dependencies:
   flutter_test:
     sdk: flutter
